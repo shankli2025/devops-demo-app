@@ -79,7 +79,7 @@ class AppHandler(BaseHTTPRequestHandler):
         status = 200
 
         if self.path == "/healthz":
-            self._send_json(200, {"status": "alive"})
+            self._send_json(200, {"status": "dead"})
         elif self.path == "/readyz":
             if not is_ready():
                 status = 503
@@ -173,3 +173,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+# break test
