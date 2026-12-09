@@ -15,6 +15,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     APP_VERSION=0.1.0
 
+# 打上 Debian 最新 OS 安全补丁（修复基础镜像 openssl 等高危 CVE）并清理 apt 缓存
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
+
 # 创建非 root 运行用户（成熟公司安全红线）
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin appuser
 
