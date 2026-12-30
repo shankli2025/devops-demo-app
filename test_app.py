@@ -59,6 +59,24 @@ class DemoAppTest(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual(data["error"], "not_found")
 
+    def test_error_endpoint_returns_500(self):
+        status, data = self._get("/error")
+        self.assertEqual(status, 500)
+        self.assertEqual(data["error"], "simulated_internal_error")
+
+    def test_metrics_endpoint_exposes_golden_signals(self):
+        self._get("/")
+        self._get("/random-scanner-path")
+        url = f"http://127.0.0.1:{self.port}/metrics"
+        with urlopen(url, timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            body = resp.read().decode("utf-8")
+        self.assertIn("http_requests_total", body)
+        self.assertIn("http_request_duration_seconds_bucket", body)
+        # 验证未知路径被归一化为 /other，而不是直接暴露 /random-scanner-path
+        self.assertIn('path="/other"', body)
+        self.assertNotIn("/random-scanner-path", body)
+
 
 if __name__ == "__main__":
     unittest.main()

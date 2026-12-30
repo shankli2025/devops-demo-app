@@ -13,10 +13,26 @@ try:
 except ImportError:
     redis_lib = None
 
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+
 APP_VERSION = os.getenv("APP_VERSION", "0.1.0")
 PORT = int(os.getenv("PORT", "8000"))
 REDIS_HOST = os.getenv("REDIS_HOST", "").strip()
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
+
+KNOWN_PATHS = {"/", "/healthz", "/readyz", "/hits", "/slow", "/error"}
+
+HTTP_REQUESTS_TOTAL = Counter(
+    "http_requests_total",
+    "Total HTTP requests processed by demo-app",
+    ["method", "path", "status"],
+)
+HTTP_REQUEST_DURATION_SECONDS = Histogram(
+    "http_request_duration_seconds",
+    "HTTP request latency in seconds",
+    ["method", "path"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
 
 _ready = True
 _ready_lock = threading.Lock()
@@ -75,6 +91,15 @@ class AppHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
+        if self.path == "/metrics":
+            body = generate_latest()
+            self.send_response(200)
+            self.send_header("Content-Type", CONTENT_TYPE_LATEST)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         start = time.perf_counter()
         status = 200
 
@@ -108,9 +133,13 @@ class AppHandler(BaseHTTPRequestHandler):
                     status = 503
                     self._send_json(503, {"error": "redis_error", "detail": str(exc)})
         elif self.path == "/slow":
-            # 模拟 3 秒慢请求，用于验证 SIGTERM 优雅停机是否会一刀砍断在途请求
+            # 模拟 3 秒慢请求，用于验证 SIGTERM 优雅停机与 P95 延迟监控
             time.sleep(3)
             self._send_json(200, {"status": "ok", "waited_sec": 3})
+        elif self.path == "/error":
+            # 模拟 500 内部错误，用于验证错误率 PromQL 与后续告警/故障演练
+            status = 500
+            self._send_json(500, {"error": "simulated_internal_error", "host": socket.gethostname()})
         elif self.path == "/":
             self._send_json(
                 200,
@@ -124,9 +153,15 @@ class AppHandler(BaseHTTPRequestHandler):
             status = 404
             self._send_json(404, {"error": "not_found", "path": self.path})
 
-        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        duration_sec = time.perf_counter() - start
+        # 路由归一化：未知路径一律归为 /other，防止高基数标签把 Prometheus TSDB 打 OOM
+        metric_path = self.path if self.path in KNOWN_PATHS else "/other"
+        HTTP_REQUESTS_TOTAL.labels(method="GET", path=metric_path, status=str(status)).inc()
+        HTTP_REQUEST_DURATION_SECONDS.labels(method="GET", path=metric_path).observe(duration_sec)
+
+        latency_ms = round(duration_sec * 1000, 2)
         log_json(
-            "INFO",
+            "INFO" if status < 500 else "ERROR",
             "http_request",
             method="GET",
             path=self.path,
@@ -173,6 +208,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-# break test
-# practice gh cli workflow
