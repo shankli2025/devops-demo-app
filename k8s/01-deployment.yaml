@@ -23,7 +23,7 @@ spec:
       terminationGracePeriodSeconds: 15
       containers:
         - name: demo-app
-          image: ghcr.io/shankli2025/devops-demo-app:0.2.0
+          image: ghcr.io/shankli2025/devops-demo-app:0.3.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
