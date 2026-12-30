@@ -3,6 +3,8 @@ kind: Service
 metadata:
   name: demo-app
   namespace: devops-demo
+  labels:
+    app: demo-app
 spec:
   type: ClusterIP
   selector:
