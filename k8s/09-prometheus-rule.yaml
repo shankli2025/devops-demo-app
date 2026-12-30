@@ -1,0 +1,41 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: demo-app-alerts
+  namespace: devops-demo
+  labels:
+    # 必须匹配 Prometheus 的 ruleSelector ({"matchLabels":{"release":"monitoring"}})，否则会被静默忽略
+    release: monitoring
+    app: demo-app
+spec:
+  groups:
+    - name: demo-app.rules
+      rules:
+        - alert: DemoAppHighErrorRate
+          expr: |
+            (
+              sum(rate(http_requests_total{job="demo-app", path!~"/healthz|/readyz", status=~"5.."}[2m]))
+              /
+              clamp_min(sum(rate(http_requests_total{job="demo-app", path!~"/healthz|/readyz"}[2m])), 0.001)
+            ) > 0.05
+          for: 30s
+          labels:
+            severity: warning
+            service: demo-app
+          annotations:
+            summary: "demo-app 5xx 错误率超过 5%"
+            description: "最近 2 分钟内 demo-app 业务请求（已剔除探针）5xx 错误率达到 {{ $value | humanizePercentage }}，持续超过 30 秒。请立即检查 Pod 日志与最近发布版本。"
+
+        - alert: DemoAppHighP95Latency
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (rate(http_request_duration_seconds_bucket{job="demo-app", path!~"/healthz|/readyz"}[2m]))
+            ) > 1.0
+          for: 30s
+          labels:
+            severity: warning
+            service: demo-app
+          annotations:
+            summary: "demo-app P95 延迟超过 1 秒"
+            description: "最近 2 分钟内 demo-app 全局 P95 延迟达到 {{ $value | printf \"%.2f\" }}s，持续超过 30 秒。请检查慢请求或下游 Redis 依赖。"
